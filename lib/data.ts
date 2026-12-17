@@ -6,6 +6,10 @@ import { getSupabase, storageUrl } from "./supabase";
 
 export type Pair = { label: string; value: string };
 export type Doc = { title: string; url: string };
+/** Un componente de un kit (code = ProductCode de na_el, o null si no está en el ERP). */
+export type KitItem = { code: string | null; quantity: number; label: string; description: string };
+/** Bloque extra de la ficha: lista (string[]) o tabla ({label,value}[]). */
+export type ExtraSection = { title: string; list: string[]; pairs: Pair[] };
 
 export type Category = {
   slug: string;
@@ -35,6 +39,10 @@ export type Family = {
   compatibility: string[];
   images: string[]; // URLs públicas
   documents: Doc[];
+  /** Con algo, la ficha es un KIT: qué trae y sus opcionales. */
+  components: KitItem[];
+  optionals: KitItem[];
+  sections: ExtraSection[];
   isFeatured: boolean;
   seoTitle: string;
   seoDescription: string;
@@ -61,6 +69,32 @@ function docs(v: unknown): Doc[] {
   return v
     .map((d) => ({ title: str(d?.title) || "Documento", url: storageUrl(str(d?.path)) }))
     .filter((d) => d.url);
+}
+
+function kitItems(v: unknown): KitItem[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .map((c) => ({
+      code: strOrNull(c?.code),
+      quantity: Number.isFinite(Number(c?.quantity)) && Number(c?.quantity) > 0 ? Math.round(Number(c.quantity)) : 1,
+      label: str(c?.label),
+      description: str(c?.description),
+    }))
+    .filter((c) => c.label);
+}
+
+function extraSections(v: unknown): ExtraSection[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .map((s) => {
+      const items: unknown[] = Array.isArray(s?.items) ? s.items : [];
+      return {
+        title: str(s?.title),
+        list: items.filter((i) => typeof i === "string").map(str).filter(Boolean),
+        pairs: pairs(items.filter((i) => i && typeof i === "object")),
+      };
+    })
+    .filter((s) => s.title && (s.list.length || s.pairs.length));
 }
 
 function seo(v: unknown): { title: string; description: string } {
@@ -95,6 +129,9 @@ function mapFamily(r: any): Family {
     compatibility: strList(r.compatibility),
     images: strList(r.images).map(storageUrl).filter(Boolean),
     documents: docs(r.documents),
+    components: kitItems(r.components),
+    optionals: kitItems(r.optionals),
+    sections: extraSections(r.sections),
     isFeatured: r.is_featured === true,
     seoTitle: s.title,
     seoDescription: s.description,
@@ -185,6 +222,19 @@ export async function getFamilySlugForCode(code: string): Promise<string | null>
   const variant = (await getVariants()).find((v) => v.code.toUpperCase() === wanted);
   if (!variant) return null;
   return (await getFamily(variant.familySlug)) ? variant.familySlug : null;
+}
+
+/** Código de na_el (mayúsculas) → slug de su ficha publicada. Para linkear los componentes de un kit. */
+export async function getFamilySlugsByCode(): Promise<Map<string, string>> {
+  const [variants, families] = await Promise.all([getVariants(), getFamilies()]);
+  const live = new Set(families.map((f) => f.slug));
+  return new Map(variants.filter((v) => live.has(v.familySlug)).map((v) => [v.code.toUpperCase(), v.familySlug]));
+}
+
+/** Categorías con al menos una ficha publicada (para el menú y la portada). */
+export async function getCategoriesWithFamilies(): Promise<Category[]> {
+  const [categories, families] = await Promise.all([getCategories(), getFamilies()]);
+  return categories.filter((c) => families.some((f) => f.categorySlug === c.slug));
 }
 
 /** Voltajes distintos de una lista de variantes, ordenados ("48 V" antes que "72 V"). */

@@ -8,7 +8,7 @@ import { WhatsAppIcon } from "@/components/WhatsAppIcon";
 import { WhatsAppPicker } from "@/components/WhatsAppPicker";
 import { toCard } from "@/lib/cards";
 import { productMessage } from "@/lib/contacts";
-import { getCategory, getFamilies, getFamily, getVariants, getVariantsOf } from "@/lib/data";
+import { getCategory, getFamilies, getFamily, getFamilySlugsByCode, getVariants, getVariantsOf, type KitItem } from "@/lib/data";
 
 export const revalidate = 60;
 
@@ -41,12 +41,20 @@ export default async function ProductPage({ params }: Props) {
   const family = await getFamily((await params).slug);
   if (!family) notFound();
 
-  const [category, variants, families, allVariants] = await Promise.all([
+  const [category, variants, families, allVariants, slugByCode] = await Promise.all([
     getCategory(family.categorySlug),
     getVariantsOf(family.slug),
     getFamilies(),
     getVariants(),
+    getFamilySlugsByCode(),
   ]);
+
+  const isKit = family.components.length > 0;
+  // En un componente: los kits que lo traen (por código de na_el).
+  const myCodes = new Set(variants.map((v) => v.code.toUpperCase()));
+  const inKits = isKit
+    ? []
+    : families.filter((f) => f.components.some((c) => c.code && myCodes.has(c.code.toUpperCase())));
 
   const waMessage = productMessage(family.title);
   const lists = LIST_SPECS.map((l) => family.specs.find((s) => s.label === l)).filter((s) => !!s);
@@ -60,10 +68,48 @@ export default async function ProductPage({ params }: Props) {
     .slice(0, 3);
 
   const sections = [
+    isKit && { id: "incluye", label: "Qué incluye" },
+    family.optionals.length > 0 && { id: "opcionales", label: "Opcionales" },
     paragraphs.length > 0 && { id: "descripcion", label: "Descripción" },
     cards.length > 0 && { id: "ficha", label: "Ficha técnica" },
+    family.sections.length > 0 && { id: "mas-datos", label: "Más datos" },
     family.documents.length > 0 && { id: "documentos", label: "Documentos" },
   ].filter((s) => !!s);
+
+  const kitList = (items: KitItem[], withQty: boolean) => (
+    <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+      {items.map((c, i) => {
+        const href = c.code ? slugByCode.get(c.code.toUpperCase()) : undefined;
+        const body = (
+          <>
+            <div className="flex items-start gap-3">
+              {withQty && (
+                <span className="heading flex h-9 min-w-9 shrink-0 items-center justify-center rounded-lg bg-blue px-2 text-base text-white">
+                  {c.quantity}×
+                </span>
+              )}
+              <div className="min-w-0">
+                <p className="heading text-base text-night">{c.label}</p>
+                {c.description && <p className="mt-1 text-sm text-slate/80">{c.description}</p>}
+              </div>
+            </div>
+            {href && <span className="mt-3 inline-block text-sm font-semibold text-deep">Ver ficha →</span>}
+          </>
+        );
+        return (
+          <li key={`${c.label}-${i}`} className="min-w-0">
+            {href ? (
+              <Link href={`/producto/${href}`} className="block h-full rounded-xl border border-black/10 p-4 transition hover:border-blue hover:bg-mist">
+                {body}
+              </Link>
+            ) : (
+              <div className="h-full rounded-xl border border-black/10 p-4">{body}</div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
 
   return (
     <article className="pb-20 lg:pb-0">
@@ -155,6 +201,26 @@ export default async function ProductPage({ params }: Props) {
 
       <div className="container-rf mt-10 grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:gap-14">
         <div className="min-w-0 space-y-12">
+          {isKit && (
+            <section id="incluye" aria-labelledby="inc-h" className="scroll-mt-32">
+              <h2 id="inc-h" className="heading text-2xl text-night">
+                Qué incluye el kit
+              </h2>
+              <p className="mt-1 text-sm text-slate/80">Todos los componentes son compatibles entre sí. Tocá uno para ver su ficha.</p>
+              {kitList(family.components, true)}
+            </section>
+          )}
+
+          {family.optionals.length > 0 && (
+            <section id="opcionales" aria-labelledby="opc-h" className="scroll-mt-32">
+              <h2 id="opc-h" className="heading text-2xl text-night">
+                Opcionales
+              </h2>
+              <p className="mt-1 text-sm text-slate/80">Se suman al kit según tu proyecto.</p>
+              {kitList(family.optionals, false)}
+            </section>
+          )}
+
           {paragraphs.length > 0 && (
             <section id="descripcion" aria-labelledby="desc-h" className="scroll-mt-32">
               <h2 id="desc-h" className="heading text-2xl text-night">
@@ -181,6 +247,36 @@ export default async function ProductPage({ params }: Props) {
                   </div>
                 ))}
               </dl>
+            </section>
+          )}
+
+          {family.sections.length > 0 && (
+            <section id="mas-datos" aria-label="Más datos" className="scroll-mt-32 space-y-10">
+              {family.sections.map((x) => (
+                <div key={x.title}>
+                  <h2 className="heading text-2xl text-night">{x.title}</h2>
+                  {x.pairs.length > 0 && (
+                    <dl className="mt-4 grid grid-cols-2 gap-2 sm:gap-3">
+                      {x.pairs.map((s, i) => (
+                        <div key={`${s.label}-${i}`} className="min-w-0 rounded-xl bg-mist p-3 sm:p-4">
+                          <dt className="text-[0.68rem] font-semibold uppercase tracking-wide text-slate/70 sm:text-xs">{s.label}</dt>
+                          <dd className="mt-1 whitespace-pre-line break-words text-sm font-semibold text-night sm:text-base">{s.value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                  {x.list.length > 0 && (
+                    <ul className="mt-4 grid gap-2 text-sm sm:grid-cols-2">
+                      {x.list.map((line) => (
+                        <li key={line} className="flex gap-2 rounded-lg bg-mist px-3 py-2">
+                          <span aria-hidden="true" className="text-blue">●</span>
+                          <span>{line}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ))}
             </section>
           )}
         </div>
@@ -219,6 +315,23 @@ export default async function ProductPage({ params }: Props) {
                       <span className="rounded bg-deep px-1.5 py-0.5 text-[0.65rem] font-bold text-white">PDF</span>
                       {d.title}
                     </a>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {inKits.length > 0 && (
+            <section aria-labelledby="enkits-h" className="rounded-2xl border border-black/10 p-5">
+              <h2 id="enkits-h" className="heading text-lg text-night">
+                Viene en estos kits
+              </h2>
+              <ul className="mt-3 flex flex-wrap gap-2">
+                {inKits.map((k) => (
+                  <li key={k.slug}>
+                    <Link href={`/producto/${k.slug}`} className="heading inline-block rounded-full bg-blue px-3 py-1 text-sm text-white hover:bg-deep">
+                      {k.title.replace(/^Kit de conversión\s*/i, "Kit ")}
+                    </Link>
                   </li>
                 ))}
               </ul>

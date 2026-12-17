@@ -3,7 +3,7 @@ import { Montserrat, Saira } from "next/font/google";
 import "./globals.css";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
-import { getCategories } from "@/lib/data";
+import { getCategoriesWithFamilies } from "@/lib/data";
 import { SITE_URL } from "@/lib/links";
 
 const saira = Saira({ variable: "--font-saira", subsets: ["latin"], weight: ["600", "700"] });
@@ -23,7 +23,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = { themeColor: "#07130f" };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const categories = await getCategories();
+  const categories = await getCategoriesWithFamilies();
   return (
     <html lang="es-UY" className={`${saira.variable} ${montserrat.variable}`}>
       <body className="flex min-h-dvh flex-col antialiased">

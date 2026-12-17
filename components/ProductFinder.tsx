@@ -24,7 +24,10 @@ const ANY_VOLTAGE = "no-se";
 
 // Cómo se nombra cada categoría dentro de la frase ("Busco una batería…").
 const SINGULAR: Record<string, string> = {
+  kits: "un kit de conversión",
   "estaciones-de-carga": "una estación de carga",
+  cargadores: "un cargador de a bordo",
+  conversores: "un conversor DC-DC",
   baterias: "una batería",
   motores: "un motor",
   controladores: "un controlador",
